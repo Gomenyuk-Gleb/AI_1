@@ -9,17 +9,20 @@
 #   make extract-cloud      (хмарна модель, коли є ключ)
 
 PYTHON := .venv/bin/python
+# Версії промптів з prompts/ (див. prompts/CHANGELOG.md); перевизначення: make extract-cloud PROMPTS=v2
+PROMPTS ?= v1,v2
+REPORT := eval/reports/comparison_metrics.md
 
 .PHONY: help setup run extract-local extract-local-all extract-cloud eval test cost clean
 
 help:
 	@echo "Доступні команди:"
 	@echo "  make setup              — створити .venv (uv), встановити залежності, згенерувати .env з .env.example"
-	@echo "  make run                — локальна модель, обидві конфігурації семплінгу (a,b), golden set (10 договорів) + перерахунок метрик"
+	@echo "  make run                — локальна модель, версії промпту $(PROMPTS), обидві конфігурації семплінгу (a,b), golden set (10 договорів) + перерахунок метрик"
 	@echo "  make extract-local      — те саме, що перша половина 'run': лише прогін локальної моделі на golden set, без перерахунку метрик"
-	@echo "  make extract-local-all  — локальна модель, baseline-конфігурація (a), ВСІ 30 договорів (крок 1: 'проженіть усі тексти')"
-	@echo "  make extract-cloud      — хмарна модель (CLOUD_MODEL з .env), обидві конфігурації, golden set; потребує API-ключ у .env"
-	@echo "  make eval               — перерахувати метрики (valid %, accuracy по полях, latency p50/p95, $$/1000 докс) за ВСІМА файлами в data/results/*/*.jsonl і записати eval/reports/stage1_2.md"
+	@echo "  make extract-local-all  — локальна модель, промпт v2, baseline-конфігурація (a), ВСІ 30 договорів (крок 1: 'проженіть усі тексти')"
+	@echo "  make extract-cloud      — хмарна модель (CLOUD_MODEL з .env), версії промпту $(PROMPTS), обидві конфігурації, golden set; потребує API-ключ у .env"
+	@echo "  make eval               — перерахувати метрики (valid %, accuracy по полях, latency p50/p95, $$/1000 докс) за ВСІМА файлами в data/results/<модель>/<версія промпту>/*.jsonl і записати eval/reports/comparison_metrics.md"
 	@echo "  make test               — юніт-тести для функцій порівняння в eval/evaluate.py (pytest)"
 	@echo "  make cost               — сумарні витрати $$ за весь час з журналу data/results/llm_calls.jsonl (бюджетний ledger, COST_LIMIT_USD)"
 	@echo "  make clean              — прибрати __pycache__, .pytest_cache, egg-info (НЕ чіпає .venv і data/results)"
@@ -42,20 +45,20 @@ run: extract-local eval
 # лише на 10 golden-договорах — бо тільки для них є ручна розмітка (ground_truth.json)
 # і можна порахувати accuracy по полях, а не тільки % валідного JSON.
 extract-local:
-	$(PYTHON) scripts/run_extraction.py --model local --config a,b --docs golden
+	$(PYTHON) scripts/run_extraction.py --model local --prompt $(PROMPTS) --config a,b --docs golden
 
 # Крок 1 домашнього завдання: baseline-конфігурація, але вже на ВСІХ 30
 # договорах (вимога "проженіть усі тексти та збережіть результати").
 # Метрики якості по полях рахуються лише там, де є golden-розмітка
 # (10 з 30), решта враховується тільки у % валідного JSON.
 extract-local-all:
-	$(PYTHON) scripts/run_extraction.py --model local --config a --docs all
+	$(PYTHON) scripts/run_extraction.py --model local --prompt v2 --config a --docs all
 
 # Той самий прогін, що extract-local, але через CLOUD_MODEL з .env
 # (наприклад gemini/gemini-flash-latest). Падає з поясненням, якщо в .env
 # немає відповідного API-ключа — щоб не спалювати бюджет даремно.
 extract-cloud:
-	$(PYTHON) scripts/run_extraction.py --model cloud --config a,b --docs golden
+	$(PYTHON) scripts/run_extraction.py --model cloud --prompt $(PROMPTS) --config a,b --docs golden
 
 # Бере всі сирі результати прогонів (data/results/<model>/<config>.jsonl),
 # звіряє з golden-розміткою і друкує/зберігає таблицю: valid %, accuracy по
@@ -63,7 +66,7 @@ extract-cloud:
 # Можна запускати повторно будь-коли — вона нічого не перераховує з нуля,
 # тільки читає вже збережені .jsonl.
 eval:
-	$(PYTHON) eval/evaluate.py "data/results/*/*.jsonl" --report eval/reports/stage1_2.md
+	$(PYTHON) eval/evaluate.py "data/results/*/*/*.jsonl" --report $(REPORT)
 
 # Юніт-тести для допоміжних функцій порівняння (fuzzy-match дат/тексту,
 # F1 по сторонах договору тощо) з eval/evaluate.py — не чіпають жодну модель,

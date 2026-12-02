@@ -22,7 +22,7 @@ Baseline-екстракція структурованих полів з «бр�
 - `data/contracts/contract_0XX.txt` — 30 договорів (10+ типів), з
   `data/contracts_manifest.json` (джерело, назва, довжина).
 - `data/golden/ground_truth.json` — 10 вручну розмічених golden-записів.
-- `data/results/<model>/<config>.jsonl` — сирі результати прогонів.
+- `data/results/<model>/<prompt_version>/<config>.jsonl` — сирі результати прогонів.
 - `data/results/llm_calls.jsonl` — журнал кожного LLM-виклику (вартість, токени,
   латентність) — це і є бюджетний ledger для `COST_LIMIT_USD`.
 
@@ -50,23 +50,33 @@ ollama pull llama3.2:3b  # або інша модель, вказана в LOCAL
 
 source .venv/bin/activate
 
-# Локальна модель, обидві конфігурації, на golden set (для метрик)
-python scripts/run_extraction.py --model local --config a,b --docs golden
+# Локальна модель, обидві версії промпту й обидві конфігурації, на golden set (для метрик)
+python scripts/run_extraction.py --model local --prompt v1,v2 --config a,b --docs golden
 
-# Локальна модель, baseline-конфігурація, на всіх 30 договорах
-python scripts/run_extraction.py --model local --config a --docs all
+# Локальна модель, промпт v2, baseline-конфігурація, на всіх 30 договорах
+python scripts/run_extraction.py --model local --prompt v2 --config a --docs all
 
 # Хмарна модель (потрібен ключ у .env) — той самий набір команд з --model cloud
-python scripts/run_extraction.py --model cloud --config a,b --docs golden
-python scripts/run_extraction.py --model cloud --config a --docs all
+python scripts/run_extraction.py --model cloud --prompt v1,v2 --config a,b --docs golden
+python scripts/run_extraction.py --model cloud --prompt v2 --config a --docs all
 
-# Метрики
-python eval/evaluate.py "data/results/*/*.jsonl" --report eval/reports/stage1_2.md
+# Метрики (результати лежать у data/results/<модель>/<версія промпту>/<конфігурація>.jsonl)
+python eval/evaluate.py "data/results/*/*/*.jsonl" --report eval/reports/comparison_metrics.md
 ```
 
 ## Результати
 
-Див. `eval/reports/stage1_2.md` (генерується командою вище) і
+- `eval/reports/comparison.md` — порівняння «модель × версія промпту × семплінг», розбір
+  помилок і вибір для продакшну;
+- `eval/reports/comparison_metrics.md` — сирі метрики (генерується командою вище);
+- `prompts/CHANGELOG.md` — версії промптів: що змінено і чому.
+
+Кожна відповідь моделі валідується за схемою; невалідна отримує одну спробу виправлення
+(моделі повертається текст помилки валідації), після чого документ позначається `failed`.
+У кожен результат і в журнал `data/results/llm_calls.jsonl` пишуться модель, версія промпту,
+temperature/top_p, статус (`ok` / `corrected` / `failed`) і кількість спроб.
+
+Див. також
 `docs/decisions.md` для пояснення вибору схеми, промпту та архітектурних рішень
 (включно з проблемами, які виникли при підключенні локальної моделі і як вони
 вирішені).

@@ -37,7 +37,9 @@ Exceeds the assignment's minimum (6 fields, 1 enum, 1 nested object/list).
   correctly.
 - Two retry layers: an outer `tenacity` retry (network/timeout/rate-limit errors,
   exponential backoff, 3 attempts) around an inner instructor validation retry
-  (`MAX_RETRIES`, default 3). `REQUEST_TIMEOUT_S` (default 30s) bounds every call.
+  (`MAX_CORRECTIONS = 1` in `llm.py`: one correction attempt, then the document is
+  marked `failed`; fixed in code, not configurable, because the assignment requires
+  exactly one). `REQUEST_TIMEOUT_S` (default 30s) bounds every call.
 - **instructor mode matters a lot for small local models**: the default `TOOLS`
   mode (OpenAI-style function calling) made `llama3.2:3b` hallucinate unrelated
   content instead of calling the tool at all. Switching to `instructor.Mode.JSON`

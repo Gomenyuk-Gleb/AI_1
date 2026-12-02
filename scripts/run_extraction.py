@@ -1,8 +1,10 @@
 """Run baseline structured extraction over the contract corpus.
 
 Usage:
-    uv run python scripts/run_extraction.py --model local --config a --docs all
-    uv run python scripts/run_extraction.py --model cloud --config a,b --docs golden
+    uv run python scripts/run_extraction.py --model local --prompt v2 --config a --docs all
+    uv run python scripts/run_extraction.py --model cloud --prompt v1,v2 --config a,b --docs golden
+
+Results go to data/results/<model>/<prompt_version>/<config>.jsonl.
 """
 import argparse
 import json
@@ -13,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from contractlens.config import settings  # noqa: E402
-from contractlens.llm import CostLimitExceeded, SamplingConfig, extract_contract  # noqa: E402
+from contractlens.llm import CostLimitExceeded, SamplingConfig, extract_contract, load_prompt  # noqa: E402
 
 CONTRACTS_DIR = ROOT / "data" / "contracts"
 GOLDEN_PATH = ROOT / "data" / "golden" / "ground_truth.json"
@@ -35,6 +37,7 @@ def load_doc_ids(scope: str) -> list[str]:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", choices=["cloud", "local"], required=True)
+    parser.add_argument("--prompt", default="v2", help="comma-separated prompt versions from prompts/: v1,v2")
     parser.add_argument("--config", default="a", help="comma-separated: a,b")
     parser.add_argument("--docs", choices=["all", "golden"], default="golden")
     parser.add_argument("--limit", type=int, default=None)
@@ -49,43 +52,54 @@ def main() -> None:
         )
         sys.exit(1)
 
+    prompts = [load_prompt(v) for v in args.prompt.split(",")]
     cfg_names = args.config.split(",")
     doc_ids = load_doc_ids(args.docs)
     if args.limit:
         doc_ids = doc_ids[: args.limit]
 
-    out_dir = RESULTS_DIR / args.model
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    for cfg_name in cfg_names:
-        cfg = CONFIGS[cfg_name]
-        out_path = out_dir / f"{cfg.name}.jsonl"
-        print(f"=== model={model} config={cfg.name} docs={len(doc_ids)} -> {out_path} ===")
-        with open(out_path, "w", encoding="utf-8") as out_fh:
-            for i, doc_id in enumerate(doc_ids, 1):
-                text = (CONTRACTS_DIR / f"{doc_id}.txt").read_text(encoding="utf-8")
-                try:
-                    result = extract_contract(doc_id, text, model, cfg)
-                except CostLimitExceeded as exc:
-                    print(f"STOPPED: {exc}")
-                    break
-                status = "OK" if result.error is None else f"ERR: {result.error}"
-                print(
-                    f"[{i}/{len(doc_ids)}] {doc_id}: {status} "
-                    f"({result.latency_s:.1f}s, ${result.cost_usd:.5f})"
-                )
-                record = {
-                    "doc_id": result.doc_id,
-                    "model": result.model,
-                    "config": result.config_name,
-                    "latency_s": result.latency_s,
-                    "prompt_tokens": result.prompt_tokens,
-                    "completion_tokens": result.completion_tokens,
-                    "cost_usd": result.cost_usd,
-                    "error": result.error,
-                    "extraction": json.loads(result.parsed.model_dump_json()) if result.parsed else None,
-                }
-                out_fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    for prompt in prompts:
+        out_dir = RESULTS_DIR / args.model / prompt.version
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for cfg_name in cfg_names:
+            cfg = CONFIGS[cfg_name]
+            out_path = out_dir / f"{cfg.name}.jsonl"
+            print(
+                f"=== model={model} prompt={prompt.version} config={cfg.name} "
+                f"docs={len(doc_ids)} -> {out_path} ==="
+            )
+            with open(out_path, "w", encoding="utf-8") as out_fh:
+                for i, doc_id in enumerate(doc_ids, 1):
+                    text = (CONTRACTS_DIR / f"{doc_id}.txt").read_text(encoding="utf-8")
+                    try:
+                        result = extract_contract(doc_id, text, model, prompt, cfg)
+                    except CostLimitExceeded as exc:
+                        print(f"STOPPED: {exc}")
+                        return
+                    status = result.status.upper()
+                    if result.error:
+                        status += f": {result.error.splitlines()[0][:200]}"
+                    print(
+                        f"[{i}/{len(doc_ids)}] {doc_id}: {status} "
+                        f"({result.n_attempts} attempt(s), {result.latency_s:.1f}s, ${result.cost_usd:.5f})"
+                    )
+                    record = {
+                        "doc_id": result.doc_id,
+                        "model": result.model,
+                        "prompt_version": result.prompt_version,
+                        "config": result.config_name,
+                        "temperature": result.temperature,
+                        "top_p": result.top_p,
+                        "status": result.status,
+                        "n_attempts": result.n_attempts,
+                        "latency_s": result.latency_s,
+                        "prompt_tokens": result.prompt_tokens,
+                        "completion_tokens": result.completion_tokens,
+                        "cost_usd": result.cost_usd,
+                        "error": result.error,
+                        "extraction": json.loads(result.parsed.model_dump_json()) if result.parsed else None,
+                    }
+                    out_fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":

@@ -2,8 +2,8 @@
 run produced by scripts/run_extraction.py, against the golden set.
 
 Usage:
-    uv run python eval/evaluate.py data/results/local/a_deterministic.jsonl
-    uv run python eval/evaluate.py data/results/local/*.jsonl --report eval/reports/stage1.md
+    uv run python eval/evaluate.py data/results/local/v2/a_deterministic.jsonl
+    uv run python eval/evaluate.py "data/results/*/*/*.jsonl" --report eval/reports/comparison_metrics.md
 """
 import argparse
 import glob
@@ -121,14 +121,21 @@ def evaluate_file(path: str, golden: dict) -> dict:
 
     field_means = {k: (statistics.mean(v) if v else None) for k, v in field_scores.items()}
     overall = statistics.mean(field_means.values()) if field_means else None
+    n_corrected = sum(1 for r in records if r.get("status") == "corrected")
+    first = records[0] if records else {}
 
     return {
         "file": path,
-        "model": records[0]["model"] if records else None,
-        "config": records[0]["config"] if records else None,
+        "model": first.get("model"),
+        "prompt_version": first.get("prompt_version", "-"),
+        "config": first.get("config"),
+        "temperature": first.get("temperature"),
+        "top_p": first.get("top_p"),
         "n_total": n_total,
         "n_valid": n_valid,
         "valid_pct": round(100 * n_valid / n_total, 1) if n_total else None,
+        "n_corrected": n_corrected,
+        "corrected_pct": round(100 * n_corrected / n_total, 1) if n_total else None,
         "n_graded_against_golden": graded,
         "overall_field_accuracy": round(overall, 3) if overall is not None else None,
         "field_accuracy": {k: round(v, 3) if v is not None else None for k, v in field_means.items()},
@@ -151,48 +158,64 @@ def main() -> None:
 
     golden = json.load(open(GOLDEN_PATH, encoding="utf-8"))["items"]
 
-    summaries = [evaluate_file(f, golden) for f in files]
+    summaries = sorted(
+        (evaluate_file(f, golden) for f in files),
+        key=lambda s: (s["model"] or "", s["prompt_version"], s["config"] or ""),
+    )
 
+    field_columns = [
+        ("agreement_type", "type"),
+        ("parties_f1", "parties F1"),
+        ("effective_date", "date"),
+        ("governing_law", "law"),
+        ("term_description", "term"),
+        ("has_termination_clause", "termination"),
+        ("has_confidentiality_clause", "confid."),
+    ]
+    headers = [
+        "model",
+        "prompt",
+        "sampling",
+        "valid %",
+        "fixed by retry %",
+        "field acc",
+        *(label for _, label in field_columns),
+        "p50 (s)",
+        "p95 (s)",
+        "$/1000 docs",
+    ]
     table_rows = [
         [
             s["model"],
-            s["config"],
+            s["prompt_version"],
+            f"{s['config']} (t={s['temperature']}, top_p={s['top_p']})",
             s["valid_pct"],
+            s["corrected_pct"],
             s["overall_field_accuracy"],
+            *(s["field_accuracy"].get(key) for key, _ in field_columns),
             s["latency_p50_s"],
             s["latency_p95_s"],
-            s["avg_cost_usd_per_doc"],
             s["cost_usd_per_1000_docs"],
         ]
         for s in summaries
     ]
-    headers = [
-        "model",
-        "config",
-        "valid %",
-        "field acc",
-        "p50 (s)",
-        "p95 (s)",
-        "$/doc",
-        "$/1000 docs",
-    ]
     table = tabulate(table_rows, headers=headers, tablefmt="github")
     print(table)
     print()
-    for s in summaries:
-        print(f"--- {s['model']} / {s['config']} per-field accuracy ---")
-        for k, v in s["field_accuracy"].items():
-            print(f"  {k}: {v}")
-        print()
 
     if args.report:
         report_path = Path(args.report)
         report_path.parent.mkdir(parents=True, exist_ok=True)
         with open(report_path, "w", encoding="utf-8") as fh:
             fh.write("# Extraction evaluation report\n\n")
+            fh.write(
+                "Golden set: 10 documents. A document with invalid JSON after one correction "
+                "attempt counts as wrong on every field. `fixed by retry %` = share of documents "
+                "that were invalid on the first attempt and became valid after the correction.\n\n"
+            )
             fh.write(table + "\n\n")
             for s in summaries:
-                fh.write(f"## {s['model']} / {s['config']}\n\n")
+                fh.write(f"## {s['model']} / {s['prompt_version']} / {s['config']}\n\n")
                 fh.write(json.dumps(s, ensure_ascii=False, indent=2))
                 fh.write("\n\n")
         print(f"Report written to {report_path}")

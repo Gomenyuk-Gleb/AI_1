@@ -40,13 +40,7 @@ class ContractExtraction(BaseModel):
     )
     governing_law: str | None = Field(
         default=None,
-        description=(
-            "US state or jurisdiction named in an explicit choice-of-law clause "
-            "(e.g. 'governed by the laws of the State of Delaware'), e.g. 'Delaware'. "
-            "Do NOT use a state mentioned only as a party's address, incorporation "
-            "state, or a facility location - if there is no explicit choice-of-law "
-            "clause, use null."
-        ),
+        description="US state or jurisdiction whose law governs the agreement, e.g. 'Delaware'",
     )
     term_description: str | None = Field(
         default=None,

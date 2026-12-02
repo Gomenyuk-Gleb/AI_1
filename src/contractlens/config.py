@@ -10,10 +10,10 @@ load_dotenv()
 class Settings:
     cloud_model: str = os.getenv("CLOUD_MODEL", "gemini/gemini-flash-latest")
     local_model: str = os.getenv("LOCAL_MODEL", "ollama/llama3.2:3b")
-    ollama_api_base: str = os.getenv("OLLAMA_API_BASE", "http://localhost:11434")
+    ollama_api_base: str = os.getenv(
+        "OLLAMA_API_BASE", "http://localhost:11434")
     cost_limit_usd: float = float(os.getenv("COST_LIMIT_USD", "4"))
     request_timeout_s: float = float(os.getenv("REQUEST_TIMEOUT_S", "30"))
-    max_retries: int = int(os.getenv("MAX_RETRIES", "3"))
 
     def has_cloud_key(self) -> bool:
         provider = self.cloud_model.split("/")[0]
