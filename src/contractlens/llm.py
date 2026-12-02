@@ -83,7 +83,14 @@ SYSTEM_PROMPT = """You are a precise contract-analysis assistant. You extract st
 fields from a (possibly messy, OCR-like or badly formatted) commercial contract excerpt. \
 Only use information present in the text. If a field is not stated, use null (or an empty \
 list/false where appropriate). Never invent dates, names, or jurisdictions. The contract \
-text may be truncated in the middle; infer only from what is given."""
+text may be truncated in the middle; infer only from what is given.
+
+For governing_law specifically: only fill it in if the text contains an explicit \
+choice-of-law clause (e.g. "governed by the laws of the State of X", "construed in \
+accordance with the laws of X"). Do NOT infer it from a party's registered state, \
+incorporation state, mailing address, or the location of a facility/property mentioned \
+in the contract - those are not the same as governing law. If no explicit choice-of-law \
+clause is present, use null."""
 
 USER_PROMPT_TEMPLATE = """Extract the contract fields from the document below.
 

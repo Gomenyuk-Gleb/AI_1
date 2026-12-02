@@ -108,10 +108,14 @@ def evaluate_file(path: str, golden: dict) -> dict:
     graded = 0
     for r in records:
         gold = golden.get(r["doc_id"])
-        if gold is None or r["extraction"] is None:
+        if gold is None:
             continue
         graded += 1
-        scores = score_record(r["extraction"], gold)
+        # A failed extraction (extraction=None, e.g. broken JSON after all retries)
+        # is scored as a wrong/empty answer on every field, not skipped - otherwise
+        # models that fail more often would look artificially more accurate, and
+        # different configs would be graded against different-sized samples.
+        scores = score_record(r["extraction"] or {}, gold)
         for k, v in scores.items():
             field_scores.setdefault(k, []).append(float(v))
 
